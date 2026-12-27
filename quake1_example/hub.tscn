@@ -190,6 +190,11 @@ layout_mode = 2
 size_flags_horizontal = 6
 text = "Load"
 
+[node name="load_bsp_file" type="Button" parent="tabs/PAK Viewer/vbox/hbox2"]
+layout_mode = 2
+disabled = true
+text = "Load BSP File..."
+
 [node name="bsponly" type="CheckButton" parent="tabs/PAK Viewer/vbox/hbox2" unique_id=1337864741]
 layout_mode = 2
 button_pressed = true
@@ -341,6 +346,13 @@ file_mode = 2
 access = 2
 show_hidden_files = true
 
+[node name="bsp_dialog" type="FileDialog" parent="."]
+title = "Open a Quake BSP File"
+size = Vector2i(960, 560)
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.bsp, *.BSP ; Quake BSP files")
+
 [node name="wavplay" type="AudioStreamPlayer" parent="." unique_id=59268045]
 
 [connection signal="text_submitted" from="tabs/PAK Viewer/vbox/hbox/path" to="." method="_on_path_text_submitted"]
@@ -348,7 +360,9 @@ show_hidden_files = true
 [connection signal="text_submitted" from="tabs/PAK Viewer/vbox/hbox4/path" to="." method="_on_path_text_submitted"]
 [connection signal="pressed" from="tabs/PAK Viewer/vbox/hbox4/browse" to="." method="_on_browse_pressed" binds= [true]]
 [connection signal="pressed" from="tabs/PAK Viewer/vbox/hbox2/load" to="." method="_on_load_pressed"]
+[connection signal="pressed" from="tabs/PAK Viewer/vbox/hbox2/load_bsp_file" to="." method="_on_load_bsp_file_pressed"]
 [connection signal="toggled" from="tabs/PAK Viewer/vbox/hbox2/bsponly" to="." method="_on_bsponly_toggled"]
 [connection signal="item_activated" from="tabs/PAK Viewer/vbox/hbox3/tree" to="." method="_on_tree_item_activated"]
 [connection signal="item_selected" from="tabs/PAK Viewer/vbox/hbox3/tree" to="." method="_on_tree_item_selected"]
 [connection signal="dir_selected" from="dialog" to="." method="_on_dialog_dir_selected"]
+[connection signal="file_selected" from="bsp_dialog" to="." method="_on_bsp_file_selected"]

@@ -4,6 +4,8 @@ class_name QmapbspQuake1Hub
 @onready var tabs : TabContainer = $tabs
 @onready var background : TextureRect = $background
 @onready var dialog : FileDialog = $dialog
+@onready var bsp_dialog : FileDialog = $bsp_dialog
+@onready var load_bsp_file : Button = $"tabs/PAK Viewer/vbox/hbox2/load_bsp_file"
 @onready var pathshow : LineEdit = $"tabs/PAK Viewer/vbox/hbox/path"
 @onready var pathshow_map : LineEdit = $"tabs/PAK Viewer/vbox/hbox4/path"
 @onready var prog : ProgressBar = $"tabs/PAK Viewer/vbox/prog"
@@ -29,6 +31,7 @@ class_name QmapbspQuake1Hub
 
 var viewer : QmapbspQuakeViewer
 var last_play : String
+var last_play_loose : bool = false
 
 func _ready() :
 	set_process(false)
@@ -62,7 +65,20 @@ func _on_dialog_dir_selected(dir : String) :
 
 
 func _on_load_pressed() :
-	find_pak()
+	var error : StringName = find_pak()
+	if error != &"" :
+		status.text = "Cannot load PAK files: %s" % error
+
+
+func _on_load_bsp_file_pressed() -> void :
+	bsp_dialog.popup_centered(Vector2i(960, 560))
+
+
+func _on_bsp_file_selected(path : String) -> void :
+	if path.get_extension().to_lower() != "bsp" or !FileAccess.file_exists(path) :
+		status.text = "Please select an existing .bsp file"
+		return
+	_play_bsp(path, true)
 
 
 #####################################################
@@ -78,6 +94,7 @@ var tracklist : Dictionary
 
 func find_pak() -> StringName :
 	var paknum : int = 0
+	load_bsp_file.disabled = true
 	
 	globaldirs.clear()
 	c_textures.clear()
@@ -159,7 +176,8 @@ func _process(delta : float) :
 				prog.hide()
 				set_process(false)
 				load.disabled = false
-				status.text = 'Double-click on a file to play'
+				load_bsp_file.disabled = false
+				status.text = 'Double-click a PAK map or select a loose BSP file'
 				_show_tree(bsponly.button_pressed)
 				return
 			
@@ -181,8 +199,8 @@ func _bsp_exists(s : String, t : TreeItem) :
 	if FileAccess.file_exists(pathshow_map.text.path_join(mapname)) :
 		t.set_custom_color(0, Color.DARK_ORANGE)
 	else :
-		t.set_text(0, s + '     (!!! NO MAP FILE !!!)')
-		t.set_custom_color(0, Color.ORANGE_RED)
+		t.set_text(0, s + '     (BSP-only)')
+		t.set_custom_color(0, Color.LIGHT_BLUE)
 		
 func _show_tree(only_bsp : bool = true) :
 	tree.clear()
@@ -191,7 +209,7 @@ func _show_tree(only_bsp : bool = true) :
 	var paths : Array = globaldirs.keys()
 	if only_bsp :
 		for p in paths :
-			if !p.begins_with('maps/') : continue
+			if !p.begins_with('maps/') or !p.to_lower().ends_with('.bsp') : continue
 			var currroot := tree.create_item(root)
 			currroot.collapsed = true
 			currroot.set_text(0, p.get_file())
@@ -333,7 +351,7 @@ func _show_tex(tex : Texture2D, description := String()) -> void :
 	if !description.is_empty() :
 		texinfo.text += '\n' + description
 
-func _play_bsp(pakpath : String) -> void :
+func _play_bsp(pakpath : String, loose : bool = false) -> void :
 	var mapname := pakpath.get_basename().split('/')[-1]
 	
 	viewer = preload("res://quake1_example/viewer.tscn").instantiate()
@@ -342,21 +360,25 @@ func _play_bsp(pakpath : String) -> void :
 	viewer.registered = s_registered.button_pressed
 	viewer.occlusion_culling = s_occlusion_culling.button_pressed
 
-	last_play = pakpath
 	add_child(viewer)
 	
 	viewer.tracklist = tracklist
 	viewer.bspdir = "user://packcache/"
+	viewer.bsp_path_override = pakpath if loose else ""
 	viewer.mapdir = pathshow_map.text
 	viewer.pal = global_pal
 	viewer.map_upper = mapupper.button_pressed
 	viewer.skill = difficulity.get_selected_id()
 	
 	if viewer.play_by_mapname(mapname) :
+		last_play = pakpath
+		last_play_loose = loose
 		tabs.hide()
 		background.hide()
 	else :
 		viewer.free()
+		viewer = null
+		status.text = "Unable to load BSP: %s" % pakpath
 
 
 func _on_path_text_submitted(new_text) :
@@ -370,5 +392,6 @@ func back() :
 	background.show()
 	
 func change_to(to := last_play) :
+	var loose : bool = last_play_loose if to == last_play else false
 	back()
-	_play_bsp.call_deferred(to)
+	_play_bsp.call_deferred(to, loose)
