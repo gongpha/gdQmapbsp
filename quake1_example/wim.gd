@@ -7,10 +7,18 @@ var surface : ShaderMaterial
 var pal : PackedColorArray
 func _get_bsp_palette() -> PackedColorArray : return pal
 
+func _get_external_lit_path(bsp_path : String) -> String :
+	if !viewer or bsp_path == viewer.bsp_path_override :
+		return super(bsp_path)
+	var path := "maps/%s.lit" % bsp_path.get_file().get_basename()
+	var lit := viewer.hub.load_resource(path) as QmapbspRawFile
+	return lit.raw_path if lit else ""
+
 func _texture_include_bsp_textures() -> bool : return true
 
 func _begin() -> void :
 	super()
+	brushlist_sky_models.clear()
 	surface_shader.dynamic_lights = viewer.dynamic_lights
 	viewer.world_shader = surface_shader
 
@@ -21,6 +29,7 @@ func _entity_node_directory_paths() -> PackedStringArray :
 
 var worldspawn_fluid_brush : PackedInt32Array
 var added_brush : Dictionary # <worldspawn_brush_id : col>
+var brushlist_sky_models : Dictionary
 	
 var empty_area : QmapbspQuakeLeafVolume
 var fluid_area : QmapbspQuakeFluidVolume
@@ -53,6 +62,8 @@ func _entity_your_shape(
 	# 2 : CLIP_LARGE
 	var hull : int = metadata.get('hull', -1)
 	super(ent_id, model_id, brush_id, shape, origin, metadata)
+	if metadata.get('source') == &'BRUSHLIST' and metadata.get('contents') == QmapbspBSPParser.CONTENTS_SKY :
+		brushlist_sky_models[model_id] = true
 	
 	# -2 = delete
 	# -1 = do not create a volume
@@ -222,6 +233,9 @@ func _leaf_your_bsp_planes(
 	model_id : int, leaf_type : int,
 	planes_const : Array[Plane]
 ) -> bool :
+	# avoid a second collider for sky already supplied by BRUSHLIST
+	if leaf_type == QmapbspBSPParser.CONTENTS_SKY and brushlist_sky_models.has(model_id) :
+		return false
 	# only create collision shapes for fluid and empty spaces (for ambient sounds)
 	return leaf_type != QmapbspBSPParser.CONTENTS_SOLID
 	

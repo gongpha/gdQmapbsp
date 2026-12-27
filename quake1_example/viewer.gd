@@ -17,6 +17,7 @@ var worldspawn : QmapbspQuakeWorldspawn
 var current_mapname : String
 var pal : PackedColorArray
 var bspdir : String
+var bsp_path_override : String = ""
 var mapdir : String
 var map_upper : bool = false
 var tracklist : Dictionary
@@ -84,7 +85,6 @@ func play_by_node() :
 
 func play_by_mapname(mapname : String, no_console : bool = false) -> bool :
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	current_mapname = mapname
 	menu.hide()
 	hud.hide()
 	message.clear()
@@ -95,8 +95,25 @@ func play_by_mapname(mapname : String, no_console : bool = false) -> bool :
 	
 	if map :
 		map.free()
-		player.free()
+		if player :
+			player.free()
 	oldprog = 0
+
+	# loose bsp paths take priority over the pak extraction cache
+	var use_loose_bsp : bool = (
+		!bsp_path_override.is_empty() and
+		bsp_path_override.get_file().get_basename() == mapname
+	)
+	var bsppath : String = (
+		bsp_path_override if use_loose_bsp else
+		bspdir.path_join("maps/%s.bsp" % mapname)
+	)
+	if !FileAccess.file_exists(bsppath) :
+		console.printv("BSP file not found: %s" % bsppath)
+		return false
+	if !use_loose_bsp :
+		bsp_path_override = ""
+	current_mapname = mapname
 	
 	parser = QmapbspWorldImporterQuake1.new()
 	parser.viewer = self
@@ -115,17 +132,30 @@ func play_by_mapname(mapname : String, no_console : bool = false) -> bool :
 	var mappath := mapdir.path_join((
 		mapname.to_upper() + '.MAP' if map_upper else mapname + '.map'
 	))
-	if !FileAccess.file_exists(mappath) :
-		return false
+	# missing map source is valid
+	# bsp-only enables bspx brushlist collision
+	if use_loose_bsp or !FileAccess.file_exists(mappath) :
+		mappath = ""
 	
-	var retc : Array
+	var retc : Array = []
 	var ret := parser.begin_load_absolute(
-		bspdir.path_join('/maps/' + mapname + '.bsp'),
+		bsppath,
 		mappath,
 		retc
 	)
 	if ret != StringName() :
-		console.printv("Cannot open BSP file : %s" % ret)
+		console.printv("Cannot open BSP file : %s %s" % [ret, str(retc)])
+		parser = null
+		map.free()
+		map = null
+		return false
+	console.printv("BSP : %s" % bsppath)
+	console.printv("MAP : %s" % (mappath if !mappath.is_empty() else "(BSP-only)"))
+	var litpath := parser.bspp.external_lit_path
+	if !litpath.is_empty() and FileAccess.file_exists(litpath) :
+		console.printv("External LIT candidate : %s" % litpath)
+	else :
+		console.printv("External LIT : not found")
 	set_process(true)
 	return true
 
@@ -146,7 +176,11 @@ func _process(delta) :
 			play_by_node()
 			break
 		elif reti != StringName() :
-			breakpoint
+			set_process(false)
+			console.printv("BSP import failed : %s" % reti)
+			hub.status.text = "BSP import failed : %s" % reti
+			hub.back.call_deferred()
+			return
 
 func toggle_noclip() :
 	if !player : return

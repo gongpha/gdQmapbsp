@@ -113,8 +113,9 @@ func _poll_read_file() -> StringName :
 			DirAccess.make_dir_absolute(mpath.get_base_dir())
 			var f := FileAccess.open(mpath, FileAccess.WRITE)
 			if f :
-				f.store_buffer(loadrsc_f.get_buffer(datasize))
-			rsc.raw_path = mpath
+				var data := loadrsc_f.get_buffer(datasize)
+				if data.size() == datasize and f.store_buffer(data) :
+					rsc.raw_path = mpath
 	
 	if rsc :
 		_save_entry(loadrsc_index, rsc)

@@ -56,12 +56,14 @@ func clip_vertices(plane : Plane) -> int :
 		
 		var dist := plane.distance_to(vertices[i])
 		
-		if dist >= EPS : pos += 1
-		elif dist < EPS :
+		if dist > EPS : pos += 1
+		elif dist < -EPS :
 			neg += 1
 			verts_v[i] = 0
 	if neg == 0 : return 1
-	if pos == 0 : return -1
+	if pos == 0 :
+		verts_v.fill(0)
+		return -1
 	return 0
 	
 func clip_edges(plane : Plane) -> void :
@@ -74,7 +76,7 @@ func clip_edges(plane : Plane) -> void :
 			var d0 := plane.distance_to(vertices[v0])
 			var d1 := plane.distance_to(vertices[v1])
 			
-			if d0 <= 0 and d1 <= 0 :
+			if d0 <= EPS and d1 <= EPS :
 				for k in 2 :
 					var face : Array = faces[e[2 + k]]
 					var f : int = face[0].find(i)
@@ -84,7 +86,7 @@ func clip_edges(plane : Plane) -> void :
 						faces_v[e[2 + k]] = 0
 				edges_v[i] = 0
 				continue
-			if d0 >= 0 and d1 >= 0 :
+			if d0 >= -EPS and d1 >= -EPS :
 				continue
 			var t := d0 / (d0 - d1)
 			var v := vertices[v0].lerp(vertices[v1], t)
