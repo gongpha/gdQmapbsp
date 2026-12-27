@@ -3,26 +3,20 @@ extends QmapbspWorldImporterScene
 class_name QmapbspWorldImporterQuake1Style
 
 var surface_shader : QmapbspQuake1StyleShader
-var surface_materials : Array[ShaderMaterial]
-
-# volatiles
-var global_textures : Array[Texture2D]
-
-# Tex = [[textures_diffuse : ImageTexture...], [textures_meta : ImageTexture...]
-# <group_name : String, [Tex<def>, Tex<alt>] >
-var grouped_textures_idx : Dictionary
-
-# [texture_index : int, group_name : String]...
-var grouped_textures_idx_r : Array[Array]
-	
 var specials : Dictionary # <name : ShaderMaterial>
-	
+
+# the BSP may list frames out of order. All members of a group share one material
+class AnimationFrames :
+	var material := ShaderMaterial.new()
+	var colors : Dictionary[int, Image]
+	var masks : Dictionary[int, Image]
+
+var _animations : Dictionary[String, AnimationFrames]
+
 func _begin() -> void :
 	surface_shader = QmapbspQuake1StyleShader.new()
+	_animations.clear()
 
-func _texture_get_mip_count(size : int) -> void :
-	surface_materials.resize(size)
-	
 func _texture_your_bsp_texture(
 	index : int, texture_name : String,
 	texture : Image, texture_meta : Image
@@ -76,101 +70,64 @@ func _texture_your_bsp_texture(
 			fluid.set_meta(&'fluid', true)
 			specials[texture_name] = fluid
 		return [fluid, itexture.get_size()]
-		
-	########################################################
-	
-	var surfacemat : ShaderMaterial = ShaderMaterial.new()
-	surface_materials[index] = surfacemat
-	surfacemat.shader = surface_shader
-	
-	var itexture := ImageTexture.create_from_image(texture)
-	var itexture_meta := ImageTexture.create_from_image(texture_meta)
-	
-	# distinguish texture groups
-	if texture_name.unicode_at(0) == 43 : # +
-		var is_alt := 0
-		var framei : int
-		
-		var u := texture_name.unicode_at(1)
-		if u >= 48 and u <= 57 : # 0 - 9
-			framei = u - 48
-		elif u >= 97 and u <= 106 : # a - j
-			is_alt = 1
-			framei = u - 97
-			
-		var groupn : String = texture_name.substr(2)
-			
-		if !groupn.is_empty() :
-			var arr2 : Array
-			var textures_diffuse : Array[Texture2D]
-			var textures_meta : Array[Texture2D]
-			if grouped_textures_idx.has(groupn) :
-				arr2 = grouped_textures_idx[groupn]
-				textures_diffuse = arr2[is_alt][0]
-				textures_meta = arr2[is_alt][1]
-			else :
-				arr2.append(textures_diffuse)
-				arr2.append(textures_meta)
-				var empty1 : Array[Texture2D]
-				var empty2 : Array[Texture2D]
-				if is_alt == 0 :
-					grouped_textures_idx[groupn] = [arr2, [empty1, empty2]]
-				else :
-					grouped_textures_idx[groupn] = [[empty1, empty2], arr2]
-				
-			if framei >= textures_diffuse.size() :
-				textures_diffuse.resize(framei + 1)
-				textures_meta.resize(framei + 1)
-			textures_diffuse[framei] = itexture
-			textures_meta[framei] = itexture_meta
-			
-			grouped_textures_idx_r.append([index, groupn])
-	#else :
-	var textures_diffuse : Array[Texture2D]
-	var textures_meta : Array[Texture2D]
-	textures_diffuse.resize(20)
-	textures_meta.resize(20)
-	textures_diffuse[0] = itexture
-	textures_meta[0] = itexture_meta
-	surfacemat.set_shader_parameter(&'tex', textures_diffuse)
-	surfacemat.set_shader_parameter(&'texf', textures_meta)
-		
-	if index + 1 == surface_materials.size() :
-		# last
-		for e in grouped_textures_idx_r :
-			surfacemat = surface_materials[e[0]]
-			var pair : Array = grouped_textures_idx[e[1]]
-			
-			var a : Array[Texture2D]
-			var b : Array[Texture2D]
-			var a2 : Array[Texture2D]
-			var b2 : Array[Texture2D]
-			for f in pair[0][0] :
-				a.append(f)
-			for f in pair[0][1] :
-				b.append(f)
-			for f in pair[1][0] :
-				a2.append(f)
-			for f in pair[1][1] :
-				b2.append(f)
-				
-			#if !a2.is_empty() :
-			#	a.resize(10)
-			#	b.resize(10)
-			var asize := a.size()
-			a.append_array(a2)
-			b.append_array(b2)
-			
-			surfacemat.set_shader_parameter(&'tex', a)
-			surfacemat.set_shader_parameter(&'texf', b)
-			surfacemat.set_shader_parameter(&'frame_count', asize)
-			surfacemat.set_shader_parameter(&'frame_count2', a2.size())
-		
-		grouped_textures_idx.clear()
-		grouped_textures_idx_r.clear()
-		surface_materials.clear()
-	return [surfacemat, texture.get_size()]
-	
+	if texture_name.begins_with("+") and texture_name.length() > 2 :
+		var frame := "0123456789abcdefghij".find(texture_name[1].to_lower())
+		if frame >= 0 :
+			var group := texture_name.substr(2)
+			if !_animations.has(group) :
+				_animations[group] = AnimationFrames.new()
+				_animations[group].material.shader = surface_shader
+			var animation := _animations[group]
+			animation.colors[frame] = texture
+			animation.masks[frame] = texture_meta
+			return [animation.material, texture.get_size()]
+
+	var material := ShaderMaterial.new()
+	material.shader = surface_shader
+	_set_frames(material, [texture], [texture_meta], 1)
+	return [material, texture.get_size()]
+
+func _finally() -> void :
+	# the last BSP entry can be sky, fluid or missing, idk
+	# bypassing the surface path
+	for animation in _animations.values() :
+		var colors : Array[Image]
+		var masks : Array[Image]
+		var primary_count := 0
+		animation.colors.sort()
+		for frame in animation.colors :
+			colors.append(animation.colors[frame])
+			masks.append(animation.masks[frame])
+			if frame < 10 :
+				primary_count += 1
+		# Treat alternate-only groups as a regular sequence.
+		if primary_count == 0 :
+			primary_count = colors.size()
+		_set_frames(animation.material, colors, masks, primary_count)
+	_animations.clear()
+	super()
+
+func _set_frames(
+	material : ShaderMaterial, colors : Array[Image], masks : Array[Image], primary_count : int
+) -> void :
+	material.set_shader_parameter(&'tex', _make_layers(colors))
+	material.set_shader_parameter(&'texf', _make_layers(masks))
+	material.set_shader_parameter(&'frame_count', primary_count)
+	material.set_shader_parameter(&'frame_count2', colors.size() - primary_count)
+
+func _make_layers(images : Array[Image]) -> Texture2DArray :
+	# BSP colors are RGB8 and masks are L8
+	# each array needs a common layer size !
+	var size := images[0].get_size()
+	for image in images :
+		if image.get_size() != size :
+			image.resize(size.x, size.y, Image.INTERPOLATE_NEAREST)
+	var layers := Texture2DArray.new()
+	if layers.create_from_images(images) != OK :
+		push_error("Could not create Quake surface texture array")
+		return null
+	return layers
+
 func _texture_your_lightmap_texture(lmtex : ImageTexture) -> void :
 	RenderingServer.global_shader_parameter_set(
 		&'lightmap_tex',

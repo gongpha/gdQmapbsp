@@ -61,7 +61,7 @@ func get_albedo() -> String :
 	EMISSION = ALBEDO * mix(
 		lightmap(UV2),
 		vec3(4.0f),
-		texture(texf[frame], UV).r
+		texture(texf, frame_uv).r
 	) * lmboost;
 """
 			else :
@@ -69,7 +69,7 @@ func get_albedo() -> String :
 	ALBEDO = color * mix(
 		lightmap(UV2),
 		vec3(4.0f),
-		texture(texf[frame], UV).r
+		texture(texf, frame_uv).r
 	) * lmboost;
 """
 		TextureMode.UNSHADED :
@@ -88,10 +88,10 @@ func get_base_code() -> String :
 shader_type spatial;
 {render_mode}
 
-uniform sampler2D tex[20] : source_color{texture_albedo_hint};
-uniform sampler2D texf[20];
+uniform sampler2DArray tex : source_color{texture_albedo_hint};
+uniform sampler2DArray texf;
 uniform int frame_count = 1;
-uniform int frame_count2 = 1;
+uniform int frame_count2 = 0;
 
 global uniform sampler2D lightstyle_tex : filter_nearest, source_color; // 64x1
 global uniform float lmboost = 1.0f;
@@ -104,7 +104,6 @@ varying float lwidth;
 varying float lights[4];
 varying float lx2pix;
 varying flat int frame;
-varying flat int frame_plus;
 
 void vertex() {
 	lights = {
@@ -116,8 +115,9 @@ void vertex() {
 	lstyles = int(CUSTOM0.y);
 	lwidth = CUSTOM0.z;
 	lx2pix = CUSTOM0.w;
-	frame = int(TIME * 5.0f) % (use_alternate ? frame_count2 : frame_count);
-	frame_plus = use_alternate ? frame_count : 0;
+	bool alternate = use_alternate && frame_count2 > 0;
+	frame = int(TIME * 5.0f) % (alternate ? frame_count2 : frame_count);
+	if (alternate) frame += frame_count;
 }
 
 vec3 lightmap(in vec2 uv2) {
@@ -132,7 +132,8 @@ vec3 lightmap(in vec2 uv2) {
 }
 
 void fragment() {
-	vec3 color = texture(tex[frame + frame_plus], UV).xyz;
+	vec3 frame_uv = vec3(UV, float(frame));
+	vec3 color = texture(tex, frame_uv).xyz;
 	ROUGHNESS = 1.0f;
 	METALLIC = 0.0f;
 	
